@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'aeri'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "app.ytrs.mobile"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.4.2-beta.1"
+    }
+
+    // The Rust side is built by cargo-ndk into jniLibs (see README.md in this folder).
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}

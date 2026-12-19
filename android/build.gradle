@@ -1,0 +1,5 @@
+// Top-level build file. The Rust side is built with cargo-ndk; this project packages
+// its shared library with the Java glue into the APK.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
