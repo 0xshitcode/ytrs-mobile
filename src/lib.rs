@@ -462,7 +462,7 @@ fn show_startup_error(error: &str, background: bool) {
     // `run_native` may fail before its creation callback initializes localization.
     i18n::init(None);
     let log = log_file_path().filter(|path| path.exists());
-    pick::error_dialog(&tr!("window-startup-error-title"), &startup_error_description(error, log.as_deref()));
+    pick::error_dialog(tr!("window-startup-error-title"), &startup_error_description(error, log.as_deref()));
 }
 
 fn log_file_path() -> Option<std::path::PathBuf> {

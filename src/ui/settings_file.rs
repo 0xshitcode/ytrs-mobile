@@ -142,7 +142,7 @@ impl App {
     pub(super) fn pick_settings_export(&self, ctx: &egui::Context) {
         let (slot, ctx) = (self.settings_file.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let save = crate::pick::save_file(&crate::tr!("settings-export-settings-title"), "Aeri settings.json", ("JSON", &["json"]));
+            let save = crate::pick::save_file(crate::tr!("settings-export-settings-title"), "Aeri settings.json", ("JSON", &["json"]));
             if let Some(save) = save {
                 *slot.lock().unwrap() = Some(Picked::Export(save));
                 ctx.request_repaint();
@@ -154,7 +154,7 @@ impl App {
     pub(super) fn pick_settings_import(&self, ctx: &egui::Context) {
         let (slot, ctx) = (self.settings_file.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let path = crate::pick::pick_file(&crate::tr!("settings-import-settings-title"), ("JSON", &["json"]));
+            let path = crate::pick::pick_file(crate::tr!("settings-import-settings-title"), ("JSON", &["json"]));
             if let Some(path) = path {
                 *slot.lock().unwrap() = Some(Picked::Import(read(&path)));
                 ctx.request_repaint();

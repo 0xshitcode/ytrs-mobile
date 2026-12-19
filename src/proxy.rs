@@ -427,6 +427,8 @@ async fn relay_one(client: &mut TcpStream) -> anyhow::Result<()> {
 /// Firefox makes it sign in the way it does Firefox and Safari, and the cookies the app
 /// takes keep working. (Windows turns the features off in the webview's own arguments
 /// instead; WebKitGTK never had them.)
+// Not every platform's webview branch needs it (macOS keeps its default UA).
+#[allow(dead_code)]
 pub const FIREFOX_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0";
 
 #[cfg(not(target_os = "android"))]

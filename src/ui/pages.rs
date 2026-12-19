@@ -3730,7 +3730,7 @@ fn settings_storage(app: &mut App, ui: &mut Ui) {
                 app.dialog = Some(super::Dialog::ConfirmClearHistory);
             }
             if pill(ui, tr!("settings-export-history"), None, false).clicked() {
-                let save = crate::pick::save_file(&tr!("settings-export-history"), "listening history.jsonl", ("JSON Lines", &["jsonl"]));
+                let save = crate::pick::save_file(tr!("settings-export-history"), "listening history.jsonl", ("JSON Lines", &["jsonl"]));
                 if let Some(save) = save {
                     app.listening.export(save);
                 }

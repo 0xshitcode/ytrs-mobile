@@ -76,7 +76,7 @@ mod desktop {
         use super::*;
         use std::path::PathBuf;
 
-        fn dialog<'a>(title: &str, filter: Filter<'_>) -> rfd::FileDialog {
+        fn dialog(title: &str, filter: Filter<'_>) -> rfd::FileDialog {
             let mut d = rfd::FileDialog::new().set_title(title);
             if !filter.1.is_empty() {
                 d = d.add_filter(filter.0, filter.1);

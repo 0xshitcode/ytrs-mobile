@@ -24,7 +24,7 @@ impl Format {
         let name = crate::downloads::safe_name(title, 100);
         let name = if name.is_empty() { crate::tr!("transfer-playlist") } else { &name };
         let save = crate::pick::save_file(
-            &crate::tr!("dialog-export-playlist"),
+            crate::tr!("dialog-export-playlist"),
             &format!("{name}.{extension}"),
             (label, &[extension]),
         );
