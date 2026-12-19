@@ -4,6 +4,7 @@
 # hub: src/backend.rs
 # hub: src/i18n.rs
 # hub: src/innertube.rs
+# hub: src/lib.rs
 # hub: src/locale.rs
 # hub: src/main.rs
 # hub: src/model.rs
@@ -72,6 +73,14 @@
           - "src/{autostart,update}.rs"
           - src/ui/notes.rs
           - "{installer/**,linux/**,macos/**,flake.nix,.github/workflows/release.yml}"
+
+"area: android":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/{android,pick}.rs"
+          - android/**
+          - "vendor/souvlaki/src/platform/android/**"
+          - .github/workflows/android.yml
 
 "area: website":
   - changed-files:
