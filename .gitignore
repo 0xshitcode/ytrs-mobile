@@ -12,3 +12,10 @@ server/node_modules/
 target-bisect/
 result
 /.wrangler/
+
+# Android build outputs
+android/build/
+android/app/src/main/jniLibs/
+*.apk
+*.keystore
+*.jks

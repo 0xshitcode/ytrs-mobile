@@ -1,0 +1,111 @@
+name: Android
+
+# Builds the Android side (libytm_rs.so + the Java glue) into a signed APK on every
+# push and pull request, and publishes it as a beta GitHub release on `v*` tags.
+# Desktop tests live in tests.yml; the release.yml there builds desktop packages by
+# hand only (workflow_dispatch), since tags are for the Android beta here.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push to the same pull request or branch replaces a run still going.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      ANDROID_NDK_VERSION: "26.3.11579264"
+      ANDROID_PLATFORM: "android-34"
+      ANDROID_BUILD_TOOLS: "34.0.0"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+
+      # rquickjs has no pregenerated Android bindings: its build writes them with
+      # bindgen, which loads host libclang.
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          echo "LIBCLANG_PATH=$(dirname "$(find /usr/lib -name 'libclang.so*' | head -1)")" >> "$GITHUB_ENV"
+
+      - name: Install the Android SDK pieces
+        run: |
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/app/src/main/AndroidManifest.xml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the Rust side
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release
+
+      - name: Package and sign the APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ytrs.keystore"
+            export KEYSTORE="$RUNNER_TEMP/ytrs.keystore"
+            export KEY_PASS="$KEYSTORE_PASSWORD"
+          fi
+          ./android/build-apk.sh "ytrs-mobile-$VERSION-arm64-v8a.apk"
+
+      - name: Check the APK
+        run: |
+          BT="$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS"
+          "$BT/aapt2" dump badging ytrs-mobile-*.apk | head -20
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ytrs-mobile-apk
+          path: ytrs-mobile-*.apk
+          if-no-files-found: error
+
+      - name: Publish the beta release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l ytrs-mobile-*.apk
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" ytrs-mobile-*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" ytrs-mobile-*.apk --prerelease \
+              --title "YTRS Mobile ${GITHUB_REF_NAME#v}" \
+              --notes "Beta of the Android port (arm64-v8a, Android 8.0+).
+
+          Download the .apk below, allow installing unknown apps, and install. Your
+          data survives upgrades within the beta line. Please report issues."
+          fi
