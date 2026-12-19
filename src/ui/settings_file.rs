@@ -5,7 +5,6 @@
 //! audio device, the downloads folder, opening at sign-in).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use super::App;
 
@@ -122,7 +121,7 @@ impl Bad {
 /// What a picker's thread hands over.
 pub enum Picked {
     /// Where to export to.
-    Export(PathBuf),
+    Export(crate::pick::Save),
     /// A file's preferences, read and checked.
     Import(Result<BTreeMap<String, String>, Bad>),
 }
@@ -143,9 +142,9 @@ impl App {
     pub(super) fn pick_settings_export(&self, ctx: &egui::Context) {
         let (slot, ctx) = (self.settings_file.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().set_title(crate::tr!("settings-export-settings-title")).set_file_name("Aeri settings.json").add_filter("JSON", &["json"]);
-            if let Some(path) = super::picking(|| dialog.save_file()) {
-                *slot.lock().unwrap() = Some(Picked::Export(path));
+            let save = crate::pick::save_file(&crate::tr!("settings-export-settings-title"), "Aeri settings.json", ("JSON", &["json"]));
+            if let Some(save) = save {
+                *slot.lock().unwrap() = Some(Picked::Export(save));
                 ctx.request_repaint();
             }
         });
@@ -155,8 +154,8 @@ impl App {
     pub(super) fn pick_settings_import(&self, ctx: &egui::Context) {
         let (slot, ctx) = (self.settings_file.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().set_title(crate::tr!("settings-import-settings-title")).add_filter("JSON", &["json"]);
-            if let Some(path) = super::picking(|| dialog.pick_file()) {
+            let path = crate::pick::pick_file(&crate::tr!("settings-import-settings-title"), ("JSON", &["json"]));
+            if let Some(path) = path {
                 *slot.lock().unwrap() = Some(Picked::Import(read(&path)));
                 ctx.request_repaint();
             }
@@ -170,12 +169,15 @@ impl App {
         let Some(picked) = self.settings_file.lock().unwrap().take() else { return };
         let Some(storage) = frame.storage_mut() else { return };
         match picked {
-            Picked::Export(path) => {
+            Picked::Export(save) => {
                 // What's on screen now, not what was last saved.
                 eframe::App::save(self, storage);
                 let text = export(|k| storage.get_string(k));
-                match std::fs::write(&path, text) {
-                    Ok(()) => self.toast(crate::tr!("status-settings-exported")),
+                match std::fs::write(&save.path, text) {
+                    Ok(()) => {
+                        save.commit();
+                        self.toast(crate::tr!("status-settings-exported"));
+                    }
                     Err(e) => {
                         log::warn!("settings: couldn't export: {e}");
                         self.toast(crate::tr!("status-settings-export-failed", error = e.to_string()));

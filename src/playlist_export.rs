@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -16,29 +16,38 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    pub(crate) fn pick_path(self, title: &str) -> anyhow::Result<Option<PathBuf>> {
+    pub(crate) fn pick_path(self, title: &str) -> anyhow::Result<Option<crate::pick::Save>> {
         let (label, extension) = match self {
             Self::Csv => ("CSV", "csv"),
             Self::Json => ("JSON", "json"),
         };
         let name = crate::downloads::safe_name(title, 100);
         let name = if name.is_empty() { crate::tr!("transfer-playlist") } else { &name };
-        let path = crate::ui::picking(|| rfd::FileDialog::new()
-            .set_title(crate::tr!("dialog-export-playlist"))
-            .add_filter(label, &[extension])
-            .set_file_name(format!("{name}.{extension}"))
-            .save_file());
-        if let Some(path) = &path {
+        let save = crate::pick::save_file(
+            &crate::tr!("dialog-export-playlist"),
+            &format!("{name}.{extension}"),
+            (label, &[extension]),
+        );
+        if let Some(save) = &save {
             // Validate the name from the picker so its overwrite confirmation stays valid.
             anyhow::ensure!(
-                path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension)),
+                save.path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension)),
                 crate::tr!("dialog-export-extension", extension = extension)
             );
         }
+        Ok(save)
+    }
+
+    /// Writes the export and, where the picker handed out an address to copy out to
+    /// (Android), carries it there. Returns the path it wrote.
+    pub(crate) fn save(self, save: crate::pick::Save, playlist: &Collection) -> anyhow::Result<std::path::PathBuf> {
+        let path = save.path.clone();
+        self.save_to(&save.path, playlist)?;
+        save.commit();
         Ok(path)
     }
 
-    pub(crate) fn save(self, path: &Path, playlist: &Collection) -> anyhow::Result<()> {
+    fn save_to(self, path: &Path, playlist: &Collection) -> anyhow::Result<()> {
         // Keep the old file if encoding or writing the export fails.
         let temp = path.with_file_name(format!(".ytm-export-{}.tmp", uuid::Uuid::new_v4()));
         let mut out = BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?);

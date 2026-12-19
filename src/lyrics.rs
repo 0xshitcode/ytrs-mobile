@@ -922,6 +922,8 @@ impl Client {
 
     /// A valid JWT, from cache or by running the Turnstile challenge.
     async fn token(&self, force_new: bool) -> anyhow::Result<String> {
+        // `mut` is only written after the challenge, which Android skips below.
+        #[allow(unused_mut)]
         let mut slot = self.jwt.lock().await;
         if let Some(t) = slot.as_ref().filter(|t| !force_new && jwt_seconds_left(t) > 60) {
             return Ok(t.clone());
@@ -930,34 +932,44 @@ impl Client {
             anyhow::bail!("lyrics verification failed recently; retrying later");
         }
         let profile = self.webview_profile.clone();
-        let turnstile = match tokio::task::spawn_blocking(move || crate::turnstile::obtain(profile)).await? {
-            Ok(t) => t,
-            Err(e) => {
-                *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now());
-                return Err(e);
-            }
-        };
-        // A failed token exchange is a failed challenge like any webview error; without
-        // stamping the backoff here, every song re-ran the whole popup.
-        let jwt = async {
-            let resp: Value = self
-                .http
-                .post(format!("{API}verify-turnstile"))
-                .json(&serde_json::json!({ "token": turnstile }))
-                .timeout(Duration::from_secs(15))
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
-            anyhow::Ok(resp["jwt"].as_str().ok_or_else(|| anyhow::anyhow!("no JWT in response"))?.to_owned())
+        #[cfg(target_os = "android")]
+        {
+            // The challenge needs a webview; Android signs lyrics with the other sources.
+            let _ = profile;
+            *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now());
+            anyhow::bail!("the lyrics verification needs a webview");
         }
-        .await
-        .inspect_err(|_| *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now()))?;
-        let _ = std::fs::write(&self.jwt_file, &jwt);
-        log::info!("lyrics: new access token ({}h)", jwt_seconds_left(&jwt) / 3600);
-        *slot = Some(jwt.clone());
-        Ok(jwt)
+        #[cfg(not(target_os = "android"))]
+        {
+            let turnstile = match tokio::task::spawn_blocking(move || crate::turnstile::obtain(profile)).await? {
+                Ok(t) => t,
+                Err(e) => {
+                    *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now());
+                    return Err(e);
+                }
+            };
+            // A failed token exchange is a failed challenge like any webview error; without
+            // stamping the backoff here, every song re-ran the whole popup.
+            let jwt = async {
+                let resp: Value = self
+                    .http
+                    .post(format!("{API}verify-turnstile"))
+                    .json(&serde_json::json!({ "token": turnstile }))
+                    .timeout(Duration::from_secs(15))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                anyhow::Ok(resp["jwt"].as_str().ok_or_else(|| anyhow::anyhow!("no JWT in response"))?.to_owned())
+            }
+            .await
+            .inspect_err(|_| *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now()))?;
+            let _ = std::fs::write(&self.jwt_file, &jwt);
+            log::info!("lyrics: new access token ({}h)", jwt_seconds_left(&jwt) / 3600);
+            *slot = Some(jwt.clone());
+            Ok(jwt)
+        }
     }
 }
 

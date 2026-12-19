@@ -6,6 +6,12 @@ license = "GPL-3.0-only"
 repository = "https://github.com/grapedjuice/ytm-rs"
 description = "Native YouTube Music client"
 
+# The app is a library too: Android loads it as a shared library (the native activity
+# glue and `android_main` live in it), while the desktop runs the thin `src/main.rs`.
+[lib]
+name = "ytm_rs"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
@@ -13,7 +19,8 @@ bytes = "1.12.1"
 crossbeam-channel = "0.5.17"
 directories = "6.0.0"
 discord-rich-presence = "1.1.0"
-eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
+# (egui's accesskit support is always on; the accessibility glue that talks to the
+# system is eframe's `accesskit` feature — see the per-target eframe below.)
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
@@ -39,11 +46,7 @@ serde_json = "1.0.151"
 # Listening history: SQLite, built in (no system library).
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 souvlaki = "0.8.3"
-tao = "0.37.1"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
-wry = "0.57.0"
-rfd = "0.17.2"
-tray-icon = "0.26.1"
 url = "2.5.8"
 # The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
@@ -62,8 +65,6 @@ rusty_mp3 = "1.2.5"
 unicode-bidi = "0.3"
 # Cutting the tray menu's song line between letters a reader sees as one (tray.rs).
 unicode-segmentation = "1.13.3"
-# System-wide media shortcuts (hotkeys.rs).
-global-hotkey = "0.9"
 # The interface in the listener's language, from locales/, built in (i18n.rs).
 fluent-templates = "0.15.1"
 # The system's languages, for the default one.
@@ -97,6 +98,37 @@ uuid = { version = "1.27", features = ["v4"] }
 # Sing (sing/): ONNX Runtime, loaded only in Sing's worker process, from the copy Sing
 # downloads (sing/install.rs). Nothing of it is linked into the app.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# eframe per platform: its `accesskit` glue needs `android-game-activity`, so Android
+# runs without it (the UI's own egui nodes above stay either way).
+eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
+# The tray icon (tray.rs), system-wide media shortcuts (hotkeys.rs), the sign-in and
+# Turnstile webview windows (login.rs / turnstile.rs) and the system file pickers
+# (pick.rs). Android replaces them with its own: see android.rs.
+tray-icon = "0.26.1"
+global-hotkey = "0.9"
+tao = "0.37.1"
+wry = "0.57.0"
+rfd = "0.17.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "persistence", "android-native-activity"] }
+# The Android side (android.rs): JNI into the app's Java glue (android/aeri/*.java) for
+# the sign-in webview, wake locks, the system file pickers and opening links.
+jni = "0.21"
+ndk-context = "0.1"
+# The key and modifier names in `hotkeys.json`, parsed the same as on desktop (which
+# gets them through global-hotkey's re-export).
+keyboard-types = "0.8"
+# The native activity glue and the `AndroidApp` winit's event loop runs on.
+android-activity = { version = "0.6", features = ["native-activity"] }
+# native-tls (the transfer's Spotify, Chromecast, the relay) needs an OpenSSL; built in
+# like on Linux, since Android has no system libssl.
+openssl = { version = "0.10", features = ["vendored"] }
+# The signer's QuickJS: rquickjs-sys has no pregenerated bindings for Android, so
+# bindgen writes them at build time (needs host libclang; see LIBCLANG_PATH below).
+rquickjs = { version = "0.14.0", features = ["bindgen"] }
 
 [target.'cfg(windows)'.dependencies]
 # Sing on the GPU through DirectML.
@@ -138,8 +170,11 @@ libc = "0.2"
 
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+# Thin, not fat: this port is built on a 2 GB host, where fat LTO over the whole dep
+# graph runs out of memory. Thin LTO still optimizes across crates; codegen-units stay
+# low for code quality but not one, which is also what keeps peak memory sane.
+lto = "thin"
+codegen-units = 8
 strip = true
 # Unwind, not abort: a panic while handling one request (in a library or a parser)
 # must fail that request, not close the app.

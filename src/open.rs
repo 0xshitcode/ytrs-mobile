@@ -59,8 +59,15 @@ fn command(target: &OsStr, original: Option<&Original>) -> Command {
     cmd
 }
 
+/// Android opens links and paths with the system's app for them (an intent).
+#[cfg(target_os = "android")]
+pub fn url(target: impl AsRef<OsStr>) -> std::io::Result<()> {
+    crate::android::open_uri(&target.as_ref().to_string_lossy());
+    Ok(())
+}
+
 /// Open a link or a path with the desktop's opener.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 pub fn url(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     use std::process::Stdio;
     let original = Original::from_env(|k| std::env::var_os(k));

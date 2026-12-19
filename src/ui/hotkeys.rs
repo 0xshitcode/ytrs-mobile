@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use egui::{Align2, Sense, Ui, pos2, vec2};
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use crate::hotkeys::{Code, HotKey, Modifiers};
 
 use crate::hotkeys::{Bindings, Cmd, GlobalHotkeys, keycaps, safe_alone, safe_to_grab};
 use crate::theme;

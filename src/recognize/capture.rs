@@ -3,6 +3,8 @@
 //! on: a Core Audio tap, likewise through cpal. Linux: the default output's monitor, from
 //! `parec`.
 
+// The desktop's capture loops use `Ordering`; the catch-all `run` stub below doesn't.
+#[cfg_attr(target_os = "android", allow(unused_imports))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 

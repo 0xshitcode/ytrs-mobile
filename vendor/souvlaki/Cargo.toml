@@ -47,6 +47,11 @@ use_zbus = [
     "pollster",
 ]
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Into the app's Java glue (aeri.AeriActivity): the playback's MediaSession lives there.
+jni = "0.21"
+ndk-context = "0.1"
+
 [target."cfg(all(unix, not(any(target_os = \"macos\", target_os = \"ios\", target_os = \"android\"))))".dependencies.dbus]
 version = "0.9.5"
 optional = true

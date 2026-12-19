@@ -90,6 +90,24 @@ fn run(rx: &Receiver<Keep>, grace: Duration, mut apply: impl FnMut(Keep)) {
     }
 }
 
+/// Android: a partial wake lock while music plays (or the screen is on for a video),
+/// both taken and let go of by the app's Java side. The CPU stays awake with the screen
+/// off, and the screen stays on for a video or the setting.
+#[cfg(target_os = "android")]
+mod os {
+    use super::Keep;
+
+    #[derive(Default)]
+    pub struct Hold;
+
+    impl Hold {
+        pub fn set(&mut self, keep: Keep) {
+            crate::android::wake_lock(keep >= Keep::System);
+            crate::android::keep_screen_on(keep == Keep::Display);
+        }
+    }
+}
+
 #[cfg(windows)]
 mod os {
     use super::Keep;
@@ -352,7 +370,7 @@ mod os {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
 mod os {
     use super::Keep;
 

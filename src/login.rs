@@ -10,10 +10,15 @@
 
 use std::path::PathBuf;
 
+#[cfg(not(target_os = "android"))]
 use tao::event::{Event, WindowEvent};
+#[cfg(not(target_os = "android"))]
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(not(target_os = "android"))]
 use tao::platform::run_return::EventLoopExtRunReturn;
+#[cfg(not(target_os = "android"))]
 use tao::window::WindowBuilder;
+#[cfg(not(target_os = "android"))]
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
 /// Which sign-in.
@@ -79,7 +84,8 @@ const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWe
 pub const FLAG: &str = "--login";
 pub const SPOTIFY_FLAG: &str = "--login-spotify";
 
-/// Show the sign-in window in a child process; `done` is called exactly once.
+/// Show the sign-in window; `done` is called exactly once.
+#[cfg(not(target_os = "android"))]
 pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) {
     std::thread::Builder::new()
         .name("login".into())
@@ -120,10 +126,57 @@ pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send
         .expect("spawn login thread");
 }
 
+/// Android runs the same flow in the app's own webview overlay (`aeri.AeriActivity`):
+/// the service's sign-in page, and the session cookies once the flow lands on the app's
+/// site. Google is offered Firefox (see [`crate::proxy::FIREFOX_UA`]) so it signs in the
+/// way it does Firefox and Safari, without device-bound session keys the copy would lose.
+#[cfg(target_os = "android")]
+pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) {
+    std::thread::Builder::new()
+        .name("login".into())
+        .spawn(move || done(android_run(site, &profile_dir)))
+        .expect("spawn login thread");
+}
+
+#[cfg(target_os = "android")]
+fn android_run(site: Site, _profile_dir: &std::path::Path) -> Outcome {
+    let ua = matches!(site, Site::Google).then_some(crate::proxy::FIREFOX_UA);
+    crate::android::webview_clear_cookies();
+    if !crate::android::webview_open(site.start(), ua) {
+        return Outcome::Failed("the sign-in window is already open".to_owned());
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        if crate::android::webview_closed() {
+            return Outcome::Cancelled;
+        }
+        let url = crate::android::webview_url();
+        if !url.starts_with(site.home()) {
+            continue;
+        }
+        // Landing there while signed out also happens; only a signed-in session has the
+        // session cookie (SAPISID, sp_dc).
+        let header = crate::android::webview_cookies(site.home());
+        let cookies: Vec<(&str, &str)> = header
+            .split("; ")
+            .filter_map(|pair| pair.split_once('='))
+            .collect();
+        if cookies.iter().any(|(name, _)| *name == site.session_cookie()) {
+            crate::android::webview_close();
+            return Outcome::Cookie(match site {
+                Site::Spotify => cookies.iter().find(|(name, _)| *name == site.session_cookie()).map(|(_, v)| (*v).to_owned()).unwrap_or_default(),
+                // Google: the `Cookie` header value for youtube.com, as the webview has it.
+                Site::Google => header,
+            });
+        }
+    }
+}
+
 /// What a webview window's process writes to stderr, in the log as it comes: WebKitGTK,
 /// GTK and GStreamer say there why a page hangs or stays blank ("GStreamer element
 /// autoaudiosink not found", #625), which nothing else shows. Read on its own thread, so
 /// the window's outcome never waits for its helpers to let go of stderr.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn log_stderr(window: &'static str, stderr: impl std::io::Read + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("window-stderr".into())
@@ -136,6 +189,7 @@ pub fn log_stderr(window: &'static str, stderr: impl std::io::Read + Send + 'sta
 /// Reads stderr to its end, a line at a time and only its start, and hands on each
 /// diagnostic it knows, once. Anything else can quote the page's addresses, cookies or
 /// account, so it's only counted.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn watch_stderr(stderr: impl std::io::Read, mut log: impl FnMut(&str)) {
     use std::io::{BufRead, Read};
     const LONGEST: u64 = 1024;
@@ -174,6 +228,7 @@ fn watch_stderr(stderr: impl std::io::Read, mut log: impl FnMut(&str)) {
 
 /// A stderr line we know, in words that can't carry anything from the page: names are
 /// only repeated when they're on these lists.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn diagnostic(line: &str) -> Option<String> {
     const ELEMENTS: &[&str] = &[
         "autoaudiosink", "autovideosink", "pulsesink", "pipewiresink", "alsasink", "fakesink", "fakeaudiosink", "fakevideosink",
@@ -208,6 +263,7 @@ fn diagnostic(line: &str) -> Option<String> {
 /// For a webview window's process. WebKitGTK's DMA-BUF renderer draws nothing at all
 /// with NVIDIA's own driver on many cards, so the window stays blank: there it draws
 /// the older way. `WEBKIT_DISABLE_DMABUF_RENDERER=0` keeps it.
+#[cfg(not(target_os = "android"))]
 pub fn webkit_env(cmd: &mut std::process::Command) {
     const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
     if cfg!(target_os = "linux") && std::env::var_os(VAR).is_none() && std::path::Path::new("/proc/driver/nvidia/version").exists() {
@@ -216,6 +272,7 @@ pub fn webkit_env(cmd: &mut std::process::Command) {
 }
 
 /// Entry point of the child process: run the window and report on stdout.
+#[cfg(not(target_os = "android"))]
 pub fn child_main(site: Site, profile_dir: PathBuf) {
     match run(site, profile_dir) {
         Ok(Outcome::Cookie(c)) => println!("cookie {c}"),
@@ -228,6 +285,7 @@ pub fn child_main(site: Site, profile_dir: PathBuf) {
 /// Put the webview in its window. On Linux it goes in the GTK box tao made for it:
 /// wry's plain `build` only works with an X11 window that already exists, and these
 /// start hidden (and Wayland has no such window at all).
+#[cfg(not(target_os = "android"))]
 pub fn build_in<'a>(builder: WebViewBuilder<'a>, window: &'a tao::window::Window) -> wry::Result<wry::WebView> {
     #[cfg(target_os = "linux")]
     {
@@ -241,6 +299,7 @@ pub fn build_in<'a>(builder: WebViewBuilder<'a>, window: &'a tao::window::Window
 
 /// The cookies the browser would send to `url`.
 #[cfg(not(target_os = "macos"))]
+#[cfg(not(target_os = "android"))]
 fn cookies_for(webview: &wry::WebView, url: &str) -> wry::Result<Vec<wry::cookie::Cookie<'static>>> {
     webview.cookies_for_url(url)
 }
@@ -248,6 +307,7 @@ fn cookies_for(webview: &wry::WebView, url: &str) -> wry::Result<Vec<wry::cookie
 /// On macOS wry's `cookies_for_url` keeps only cookies set for exactly the page's host, so
 /// Google's, set for `.youtube.com`, never came back and signing in never finished.
 #[cfg(target_os = "macos")]
+#[cfg(not(target_os = "android"))]
 fn cookies_for(webview: &wry::WebView, url: &str) -> wry::Result<Vec<wry::cookie::Cookie<'static>>> {
     let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
     Ok(webview.cookies()?.into_iter().filter(|c| c.domain().is_some_and(|d| domain_matches(&host, d))).collect())
@@ -300,6 +360,7 @@ fn store_id(profile_dir: &std::path::Path) -> [u8; 16] {
 /// The sign-in process's menu bar: an Edit menu, so the standard editing shortcuts reach
 /// the page, and ⌘W to close the window. Kept alive by the caller for as long as it runs.
 #[cfg(target_os = "macos")]
+#[cfg(not(target_os = "android"))]
 fn edit_menu() -> Option<tray_icon::menu::Menu> {
     use tray_icon::menu::{Menu, PredefinedMenuItem as Item, Submenu};
     // macOS titles the first menu with the app's name, whatever it's given.
@@ -323,6 +384,7 @@ fn edit_menu() -> Option<tray_icon::menu::Menu> {
     Some(menu)
 }
 
+#[cfg(not(target_os = "android"))]
 fn run(site: Site, profile_dir: PathBuf) -> anyhow::Result<Outcome> {
     let mut event_loop = EventLoopBuilder::<()>::with_user_event().build();
 

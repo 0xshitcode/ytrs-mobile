@@ -276,8 +276,8 @@ impl App {
     pub(super) fn pick_theme_file(&self, ctx: &egui::Context) {
         let (tx, ctx) = (self.themes.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().set_title(crate::tr!("themes-import")).add_filter("JSON", &["json"]);
-            if let Some(path) = super::picking(|| dialog.pick_file()) {
+            let path = crate::pick::pick_file(&crate::tr!("themes-import"), ("JSON", &["json"]));
+            if let Some(path) = path {
                 let _ = tx.send(Event::Picked(read_theme_file(&path)));
                 ctx.request_repaint();
             }

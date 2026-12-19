@@ -16,6 +16,10 @@ mod platform;
 #[path = "mpris/mod.rs"]
 mod platform;
 
+#[cfg(target_os = "android")]
+#[path = "android/mod.rs"]
+mod platform;
+
 #[cfg(all(
     not(target_os = "linux"),
     not(target_os = "netbsd"),
@@ -24,7 +28,8 @@ mod platform;
     not(target_os = "dragonfly"),
     not(target_os = "windows"),
     not(target_os = "macos"),
-    not(target_os = "ios")
+    not(target_os = "ios"),
+    not(target_os = "android")
 ))]
 #[path = "empty/mod.rs"]
 mod platform;

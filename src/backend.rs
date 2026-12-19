@@ -2108,7 +2108,7 @@ impl Backend {
                     if api.epoch() != epoch {
                         return Ok(None);
                     }
-                    let Some(path) = picked? else {
+                    let Some(save) = picked? else {
                         return Ok(None);
                     };
                     // Fetch the whole list even when the page is still filling or hiding rows.
@@ -2123,7 +2123,7 @@ impl Backend {
                         playlist.title = title;
                     }
                     let saved = tokio::task::spawn_blocking(move || {
-                        format.save(&path, &playlist)?;
+                        let path = format.save(save, &playlist)?;
                         Ok::<_, anyhow::Error>((playlist.title, path))
                     }).await?;
                     if api.epoch() != epoch {

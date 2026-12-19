@@ -568,12 +568,7 @@ impl App {
             d.import_error = None;
             let (slot, ctx, song_ms) = (d.picked_import.clone(), ui.ctx().clone(), d.track_duration_ms);
             std::thread::spawn(move || {
-                let path = super::picking(|| {
-                    rfd::FileDialog::new()
-                        .set_title(crate::tr!("dialog-lyrics-import"))
-                        .add_filter(crate::tr!("dialog-lyrics-file-filter"), &["lrc", "txt"])
-                        .pick_file()
-                });
+                let path = crate::pick::pick_file(&crate::tr!("dialog-lyrics-import"), (&crate::tr!("dialog-lyrics-file-filter"), &["lrc", "txt"]));
                 if let Some(path) = path {
                     *slot.lock().unwrap() = Some(import_lyrics(&path, song_ms));
                     ctx.request_repaint();

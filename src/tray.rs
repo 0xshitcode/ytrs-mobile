@@ -13,9 +13,13 @@
 //! media keys do, and Recognize song.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, Once};
+use std::sync::Mutex;
 
+#[cfg(not(target_os = "android"))]
+use std::sync::Once;
+#[cfg(not(target_os = "android"))]
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+#[cfg(not(target_os = "android"))]
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +62,7 @@ impl std::fmt::Display for Unsupported {
 
 impl std::error::Error for Unsupported {}
 
+#[cfg(not(target_os = "android"))]
 pub struct Tray {
     #[cfg(not(target_os = "linux"))]
     icon: Icon,
@@ -74,7 +79,24 @@ struct Now {
     playing: bool,
 }
 
+/// Android has no system tray (the `tray_icon` crate is a desktop one): the setting
+/// turns itself off under the app's own message, and the clicks queue stays empty.
+#[cfg(target_os = "android")]
+pub struct Tray;
+
+#[cfg(target_os = "android")]
+impl Tray {
+    pub fn new(_icon: &crate::appicon::Variant, _wake: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
+        Err(Unsupported("Android has no system tray".to_owned()).into())
+    }
+
+    pub fn set_shown(&mut self, _shown: bool) {}
+
+    pub fn set_now(&mut self, _song: Option<(&str, &str)>, _playing: bool) {}
+}
+
 /// The icon and the menu items that change.
+#[cfg(not(target_os = "android"))]
 struct Icon {
     icon: TrayIcon,
     song: MenuItem,
@@ -84,6 +106,7 @@ struct Icon {
     toggle: MenuItem,
 }
 
+#[cfg(not(target_os = "android"))]
 impl Tray {
     /// `wake` is called (from the UI thread's message loop) after each click.
     pub fn new(icon: &crate::appicon::Variant, wake: impl Fn() + Send + Sync + Clone + 'static) -> anyhow::Result<Self> {
@@ -148,6 +171,7 @@ impl Tray {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Icon {
     fn set_shown(&self, shown: bool) {
         self.toggle.set_text(if shown { crate::tr!("window-tray-hide") } else { crate::tr!("window-tray-show") });
@@ -207,6 +231,7 @@ impl Drop for Tray {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn build(png: image::RgbaImage) -> anyhow::Result<Icon> {
     let song = MenuItem::with_id("song", crate::tr!("player-nothing-playing"), false, None);
     let play = MenuItem::with_id("play", crate::tr!("ui-play"), false, None);

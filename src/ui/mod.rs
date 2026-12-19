@@ -1847,7 +1847,7 @@ impl App {
         // file had been picked in Settings › Advanced; not again in the copy an import restarts.
         let restarted = std::env::args().any(|a| a.starts_with("--after="));
         if let Some(f) = dev_var("YTM_EXPORT_SETTINGS") {
-            *app.settings_file.lock().unwrap() = Some(settings_file::Picked::Export(f.into()));
+            *app.settings_file.lock().unwrap() = Some(settings_file::Picked::Export(crate::pick::Save::new(f.into())));
         } else if let Some(f) = dev_var("YTM_IMPORT_SETTINGS").filter(|_| !restarted) {
             *app.settings_file.lock().unwrap() = Some(settings_file::Picked::Import(settings_file::read(f.as_ref())));
         }

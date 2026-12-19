@@ -152,14 +152,33 @@ impl Media {
         let config = PlatformConfig { display_name: "Aeri", dbus_name: "ytm_rs", desktop_entry: Some("ytm-rs"), hwnd: self.hwnd };
         let mut controls = MediaControls::new(config).map_err(|e| log::warn!("media controls unavailable: {e:?}")).ok()?;
         let (tx, wake, direct) = (self.tx.clone(), self.wake.clone(), self.direct.clone());
+        let handler = std::sync::Arc::new(move |ev: MediaControlEvent| {
+            // Either way the window catches up, to show the new state.
+            if !direct.handle(&ev) {
+                let _ = tx.send(ev);
+            }
+            wake();
+        });
+        // Android's transport controls come in through the app's JNI glue (the
+        // notification and lock screen buttons) rather than through souvlaki.
+        #[cfg(target_os = "android")]
+        crate::android::set_media_events({
+            let handler = handler.clone();
+            move |what, val| {
+                let ev = match what {
+                    crate::android::MEDIA_PLAY => MediaControlEvent::Play,
+                    crate::android::MEDIA_PAUSE => MediaControlEvent::Pause,
+                    crate::android::MEDIA_NEXT => MediaControlEvent::Next,
+                    crate::android::MEDIA_PREV => MediaControlEvent::Previous,
+                    crate::android::MEDIA_STOP => MediaControlEvent::Stop,
+                    crate::android::MEDIA_SEEK => MediaControlEvent::SetPosition(MediaPosition(Duration::from_millis(val.max(0) as u64))),
+                    _ => return,
+                };
+                handler(ev);
+            }
+        });
         controls
-            .attach(move |ev| {
-                // Either way the window catches up, to show the new state.
-                if !direct.handle(&ev) {
-                    let _ = tx.send(ev);
-                }
-                wake();
-            })
+            .attach(move |ev| handler(ev))
             .map_err(|e| log::warn!("media controls attach failed: {e:?}"))
             .ok()?;
         Some(controls)

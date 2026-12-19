@@ -3717,11 +3717,9 @@ fn settings_storage(app: &mut App, ui: &mut Ui) {
                 app.dialog = Some(super::Dialog::ConfirmClearHistory);
             }
             if pill(ui, tr!("settings-export-history"), None, false).clicked() {
-                let path = super::picking(|| {
-                    rfd::FileDialog::new().set_title(tr!("settings-export-history")).add_filter("JSON Lines", &["jsonl"]).set_file_name("listening history.jsonl").save_file()
-                });
-                if let Some(path) = path {
-                    app.listening.export(path);
+                let save = crate::pick::save_file(&tr!("settings-export-history"), "listening history.jsonl", ("JSON Lines", &["jsonl"]));
+                if let Some(save) = save {
+                    app.listening.export(save);
                 }
             }
         });

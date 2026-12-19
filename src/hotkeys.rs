@@ -7,12 +7,109 @@
 use std::fs;
 use std::path::Path;
 
-use crossbeam_channel::{Receiver, unbounded};
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(target_os = "android"))]
+use crossbeam_channel::{Receiver, unbounded};
+#[cfg(not(target_os = "android"))]
+pub use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+#[cfg(not(target_os = "android"))]
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+#[cfg(target_os = "android")]
+pub use kh::{Code, HotKey, Modifiers};
+
+
 const FILE: &str = "hotkeys.json";
+
+/// Android has no system-wide shortcuts to register (the `global_hotkey` crate is a
+/// desktop one), but the settings still show and save combinations and in-app shortcuts
+/// still parse them: this is the same `HotKey` shape that crate re-exports, parser
+/// included, so `Bindings` above all works the same.
+#[cfg(target_os = "android")]
+pub mod kh {
+    pub use keyboard_types::{Code, Modifiers};
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct HotKey {
+        pub mods: Modifiers,
+        pub key: Code,
+        pub id: u32,
+    }
+
+    impl HotKey {
+        pub fn new(mods: Option<Modifiers>, key: Code) -> Self {
+            let mods = mods.unwrap_or_else(Modifiers::empty);
+            Self { mods, key, id: (mods.bits() << 16) | key as u32 }
+        }
+
+        pub fn id(&self) -> u32 {
+            self.id
+        }
+
+        /// Whether this `Code` and `Modifiers` match the hotkey (the same way the
+        /// desktop's `global_hotkey::HotKey::matches` does).
+        pub fn matches(&self, modifiers: impl std::borrow::Borrow<Modifiers>, key: impl std::borrow::Borrow<Code>) -> bool {
+            let base_mods = Modifiers::SHIFT | Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
+            let modifiers = modifiers.borrow();
+            let key = key.borrow();
+            self.mods == *modifiers & base_mods && self.key == *key
+        }
+
+        pub fn into_string(self) -> String {
+            let mut hotkey = String::new();
+            if self.mods.contains(Modifiers::SHIFT) {
+                hotkey.push_str("shift+");
+            }
+            if self.mods.contains(Modifiers::CONTROL) {
+                hotkey.push_str("control+");
+            }
+            if self.mods.contains(Modifiers::ALT) {
+                hotkey.push_str("alt+");
+            }
+            if self.mods.contains(Modifiers::META) {
+                hotkey.push_str("meta+");
+            }
+            hotkey.push_str(&self.key.to_string());
+            hotkey
+        }
+    }
+
+    impl Display for HotKey {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}", self.into_string())
+        }
+    }
+
+    /// The same rules as global-hotkey's parser: modifiers first, one main key, in
+    /// `shift+alt+KeyQ` form.
+    impl FromStr for HotKey {
+        type Err = String;
+
+        fn from_str(s: &str) -> Result<Self, Self::Err> {
+            let mut mods = Modifiers::empty();
+            let mut key: Option<Code> = None;
+            for token in s.split('+') {
+                let t = token.trim();
+                if t.is_empty() {
+                    return Err(format!("empty token while parsing hotkey: {s}"));
+                }
+                if key.is_some() {
+                    return Err(format!("invalid hotkey format: \"{s}\", modifiers first and one main key"));
+                }
+                match t.to_ascii_lowercase().as_str() {
+                    "shift" => mods.insert(Modifiers::SHIFT),
+                    "control" | "ctrl" => mods.insert(Modifiers::CONTROL),
+                    "alt" | "option" => mods.insert(Modifiers::ALT),
+                    "meta" | "super" | "cmd" | "win" => mods.insert(Modifiers::META),
+                    _ => key = Some(t.parse::<Code>().map_err(|_| format!("couldn't recognize \"{t}\" as a valid key for hotkey"))?),
+                }
+            }
+            Ok(HotKey::new(Some(mods), key.ok_or_else(|| format!("invalid hotkey format: \"{s}\""))?))
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -280,6 +377,20 @@ pub mod layout {
     }
 }
 
+/// What [`GlobalHotkeys::new`] reports when the system's shortcuts can't be taken.
+#[cfg(not(target_os = "android"))]
+pub type GrabError = global_hotkey::Error;
+#[cfg(target_os = "android")]
+#[derive(Debug)]
+pub struct GrabError;
+#[cfg(target_os = "android")]
+impl std::fmt::Display for GrabError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("system-wide shortcuts are not a thing on Android")
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 pub struct GlobalHotkeys {
     manager: GlobalHotKeyManager,
     events: Receiver<GlobalHotKeyEvent>,
@@ -287,10 +398,11 @@ pub struct GlobalHotkeys {
     failed: Vec<Cmd>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl GlobalHotkeys {
     /// `wake` runs on every press: egui draws no frames on its own while the window is
     /// minimized or hidden, so nothing would read the press until it was shown again.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Result<Self, global_hotkey::Error> {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Result<Self, GrabError> {
         let manager = GlobalHotKeyManager::new()?;
         let (tx, events) = unbounded();
         GlobalHotKeyEvent::set_event_handler(Some(move |event| {
@@ -350,9 +462,34 @@ impl GlobalHotkeys {
 
 /// Whether `cmd` is to be registered: not when it's unset or switched off, nor while
 /// `away`, apart from Show or hide the window.
+#[cfg(not(target_os = "android"))]
 fn wanted(bindings: &Bindings, cmd: Cmd, away: bool) -> bool {
     let set = !bindings.get(cmd).is_empty() && bindings.enabled && bindings.is_on(cmd);
     set && (!away || cmd == Cmd::ToggleWindow)
+}
+
+/// Android has no system-wide shortcuts: the same surface as [`GlobalHotkeys`], doing
+/// nothing, so the settings and the in-app shortcuts read the same way as elsewhere.
+#[cfg(target_os = "android")]
+pub struct GlobalHotkeys;
+
+#[cfg(target_os = "android")]
+impl GlobalHotkeys {
+    pub fn new(_wake: impl Fn() + Send + Sync + 'static) -> Result<Self, GrabError> {
+        Err(GrabError)
+    }
+
+    pub fn register(&mut self, _bindings: &Bindings, _away: bool) {}
+
+    pub fn unregister_all(&mut self) {}
+
+    pub fn failed(&self, _cmd: Cmd) -> bool {
+        false
+    }
+
+    pub fn pressed(&self) -> Vec<Cmd> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

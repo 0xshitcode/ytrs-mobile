@@ -114,7 +114,7 @@ enum Msg {
     /// cleared).
     Drop,
     Clear,
-    Export(PathBuf),
+    Export(crate::pick::Save),
     Quit,
 }
 
@@ -256,8 +256,8 @@ impl History {
         let _ = self.tx.send(Msg::Clear);
     }
 
-    pub fn export(&self, path: PathBuf) {
-        let _ = self.tx.send(Msg::Export(path));
+    pub fn export(&self, save: crate::pick::Save) {
+        let _ = self.tx.send(Msg::Export(save));
     }
 
     /// The app closes: the play going on ends `Quit`, and the writer finishes (waited for
@@ -352,13 +352,16 @@ fn run(dir: &Path, status: &AudioStatus, rx: &Receiver<Msg>, notes: &Sender<Note
                     Err(e) => Note::Failed(format!("{e:#}")),
                 });
             }
-            Msg::Export(path) => {
+            Msg::Export(save) => {
                 if let Some(r) = &mut row {
                     let heard_ms = heard(r);
                     log_err(save_progress(&db, r, heard_ms));
                 }
-                let _ = notes.send(match export(&db, &path) {
-                    Ok(n) => Note::Exported(n),
+                let _ = notes.send(match export(&db, &save.path) {
+                    Ok(n) => {
+                        save.commit();
+                        Note::Exported(n)
+                    }
                     Err(e) => Note::Failed(format!("{e:#}")),
                 });
             }
