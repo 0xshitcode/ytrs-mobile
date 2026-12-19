@@ -29,7 +29,7 @@ rm -rf "$BUILD"
 mkdir -p "$BUILD/compiled-res" "$BUILD/dex" "$BUILD/classes"
 
 # ---- java classes ----
-"$JAVAC" -source 8 -target 8 -nowarn \
+"$JAVAC" --release 8 -nowarn \
     -classpath "$ANDROID_JAR" \
     -d "$BUILD/classes" \
     $(find "$HERE/app/src/main/java" -name '*.java')
@@ -49,11 +49,14 @@ done
     -o "$BUILD/app-unsigned.apk" \
     -I "$ANDROID_JAR" \
     --manifest "$MANIFEST" \
+    --min-sdk-version 26 \
+    --target-sdk-version 34 \
     "${FLATS[@]}" \
     --auto-add-overlay
 
 # ---- dex ----
-"$D8" --release --lib "$ANDROID_JAR" --output "$BUILD/dex" $(find "$BUILD/classes" -name '*.class')
+# No --release: R8 8.2's optimizer crashes on these classes; plain desugaring works.
+"$D8" --lib "$ANDROID_JAR" --output "$BUILD/dex" $(find "$BUILD/classes" -name '*.class')
 cp "$BUILD/dex/classes.dex" "$BUILD/classes.dex"
 
 # ---- assemble ----

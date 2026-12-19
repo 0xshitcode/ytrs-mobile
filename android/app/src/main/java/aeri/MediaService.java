@@ -24,7 +24,7 @@ import android.util.Log;
  * {@link #metadata}; the session's buttons call back through
  * {@link AeriActivity#nativeEvent}. The event numbers are that file's.
  */
-public class MediaService extends Service {
+public class MediaService extends Service implements AudioManager.OnAudioFocusChangeListener {
     private static final String TAG = "aeri";
     private static final int NOTIFICATION_ID = 1001;
     private static final String CHANNEL_ID = "playback";
@@ -60,38 +60,41 @@ public class MediaService extends Service {
         current = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         session = new MediaSession(this, "Aeri");
-        session.setCallback(new MediaSession.Callback() {
-            @Override
-            public void onPlay() {
-                AeriActivity.nativeEvent(MEDIA_PLAY, 0, 0);
-            }
-
-            @Override
-            public void onPause() {
-                AeriActivity.nativeEvent(MEDIA_PAUSE, 0, 0);
-            }
-
-            @Override
-            public void onSkipToNext() {
-                AeriActivity.nativeEvent(MEDIA_NEXT, 0, 0);
-            }
-
-            @Override
-            public void onSkipToPrevious() {
-                AeriActivity.nativeEvent(MEDIA_PREV, 0, 0);
-            }
-
-            @Override
-            public void onStop() {
-                AeriActivity.nativeEvent(MEDIA_STOP, 0, 0);
-            }
-
-            @Override
-            public void onSeekTo(long posMs) {
-                AeriActivity.nativeEvent(MEDIA_SEEK, 0, posMs);
-            }
-        });
+        session.setCallback(new TransportCallback());
         session.setActive(true);
+    }
+
+    /** The session's buttons (play, pause, skip, stop, seek): each an event to the app. */
+    private static class TransportCallback extends MediaSession.Callback {
+        @Override
+        public void onPlay() {
+            AeriActivity.nativeEvent(MEDIA_PLAY, 0, 0);
+        }
+
+        @Override
+        public void onPause() {
+            AeriActivity.nativeEvent(MEDIA_PAUSE, 0, 0);
+        }
+
+        @Override
+        public void onSkipToNext() {
+            AeriActivity.nativeEvent(MEDIA_NEXT, 0, 0);
+        }
+
+        @Override
+        public void onSkipToPrevious() {
+            AeriActivity.nativeEvent(MEDIA_PREV, 0, 0);
+        }
+
+        @Override
+        public void onStop() {
+            AeriActivity.nativeEvent(MEDIA_STOP, 0, 0);
+        }
+
+        @Override
+        public void onSeekTo(long posMs) {
+            AeriActivity.nativeEvent(MEDIA_SEEK, 0, posMs);
+        }
     }
 
     @Override
@@ -261,11 +264,11 @@ public class MediaService extends Service {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build())
                 .setWillPauseWhenDucked(true)
-                .setOnAudioFocusChangeListener(this::focusChanged)
+                .setOnAudioFocusChangeListener(this)
                 .build();
             focusHeld = audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         } else {
-            focusHeld = audioManager.requestAudioFocus(this::focusChanged,
+            focusHeld = audioManager.requestAudioFocus(this,
                 AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
     }
@@ -277,12 +280,13 @@ public class MediaService extends Service {
         if (Build.VERSION.SDK_INT >= 26 && focus != null) {
             audioManager.abandonAudioFocusRequest(focus);
         } else {
-            audioManager.abandonAudioFocus(this::focusChanged);
+            audioManager.abandonAudioFocus(this);
         }
         focusHeld = false;
     }
 
-    private void focusChanged(int change) {
+    @Override
+    public void onAudioFocusChange(int change) {
         if (change == AudioManager.AUDIOFOCUS_LOSS
             || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
             || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
