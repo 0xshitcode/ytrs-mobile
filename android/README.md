@@ -21,9 +21,9 @@ From the repository root (a Rust toolchain, a JDK with `javac`, and the Android 
 with platform android-34, build-tools 34.0.0 and an NDK are needed):
 
 ```sh
-# 1. The Rust side, into android/app/src/main/jniLibs/
+# 1. The Rust side, into android/app/src/main/jniLibs/ (-P 26: AAudio needs API 26+)
 export ANDROID_NDK_HOME=/path/to/ndk   # e.g. the sdk's ndk/26.3.11579264
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release
+cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs build --release
 
 # 2. Package it.
 ./android/build-apk.sh Aeri.apk

@@ -64,9 +64,9 @@ Prerequisites: Rust (stable), JDK 17+ (`javac`, `keytool`), Android SDK with
 `cargo-ndk` (`cargo install cargo-ndk`).
 
 ```sh
-# 1. The Rust side — produces libytm_rs.so per ABI
+# 1. The Rust side — produces libytm_rs.so per ABI (-P 26: AAudio needs API 26+)
 export ANDROID_NDK_HOME=/path/to/android-sdk/ndk/26.3.11579264
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release
+cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs build --release
 
 # 2. Package and sign the APK
 export ANDROID_SDK_ROOT=/path/to/android-sdk   # where build-apk.sh finds aapt2/d8/…
