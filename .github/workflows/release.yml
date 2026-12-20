@@ -21,11 +21,8 @@ name: Release
 # reads those; the latest release is never one of them. Only the newest few are kept.
 on:
   # Tags publish the Android beta in android.yml instead; desktop packages here are
-  # built by hand (workflow_dispatch). The nightly below needs enabling on a fork.
-  schedule:
-    # Off the hour: GitHub delays or drops scheduled runs near it.
-    - cron: "47 23 * * *"
-      timezone: "America/Chicago"
+  # built by hand (workflow_dispatch). The upstream nightly schedule is dropped on
+  # this fork: releases here come from version tags only.
   workflow_dispatch:
     inputs:
       nightly:
